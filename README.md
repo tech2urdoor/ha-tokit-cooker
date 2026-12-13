@@ -185,7 +185,7 @@ token](docs/token.md), give it to Home Assistant with **Reconfigure**, and put t
 | The `Mute` switch | Yes | On, the cooker stayed quiet when a mode was selected and stopped from Home Assistant. Off, the same commands beeped |
 | Fault reporting | No | No fault has happened yet |
 | Setting up while the cooker is switched off at the wall | No | Run against a simulated cooker only |
-| Working with the cooker's internet access blocked | Yes | For an hour so far, every control included, with the two changes under [Keeping it local](#keeping-it-local) |
+| Working with the cooker's internet access blocked | Yes | A month on: read for up to 25 hours on end and through six cooks in a week, with one drop of about five minutes shortly after it was switched on. Every control was pressed in the first hour. With the two changes under [Keeping it local](#keeping-it-local) |
 | The status read right while the main status field is stuck | Yes | With 0.4.1, through a whole cook |
 
 ## Report your cooker
