@@ -43,6 +43,7 @@ PROPERTIES = {
 }
 
 STATUS = {0: "idle", 1: "cooking", 2: "timing", 3: "scheduled", 4: "paused", 5: "off"}
+STATUS_OFF = 5
 STATUS_HEATING = {1, 2}
 # Cooking or paused: the states where power and temperature can be changed, and the ones read faster.
 STATUS_ADJUSTABLE = {1, 2, 4}

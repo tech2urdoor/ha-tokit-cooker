@@ -6,7 +6,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import STATUS_HEATING
+from .const import STATUS, STATUS_HEATING
 from .coordinator import TokitConfigEntry
 from .entity import TokitEntity
 
@@ -24,8 +24,9 @@ class TokitHeating(TokitEntity, BinarySensorEntity):
     _attr_device_class = BinarySensorDeviceClass.RUNNING
 
     @property
-    def is_on(self) -> bool:
-        return self.coordinator.data.get("status") in STATUS_HEATING
+    def is_on(self) -> bool | None:
+        status = self.coordinator.data.get("status")
+        return status in STATUS_HEATING if status in STATUS else None
 
 
 class TokitProblem(TokitEntity, BinarySensorEntity):
@@ -33,8 +34,10 @@ class TokitProblem(TokitEntity, BinarySensorEntity):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     @property
-    def is_on(self) -> bool:
-        return bool(self.coordinator.data.get("fault"))
+    def is_on(self) -> bool | None:
+        # A fault that couldn't be read isn't the same as no fault.
+        fault = self.coordinator.data.get("fault")
+        return None if fault is None else bool(fault)
 
 
 class TokitConnected(TokitEntity, BinarySensorEntity):

@@ -37,8 +37,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         """
         entries = [e for e in hass.config_entries.async_entries(DOMAIN) if e.state is ConfigEntryState.LOADED]
         if device_id := call.data.get("device_id"):
-            device = dr.async_get(hass).async_get(device_id)
-            entries = [e for e in entries if device is not None and e.entry_id in device.config_entries]
+            entries = [e for e in entries if _has_device(hass, e, device_id)]
         if not entries:
             raise HomeAssistantError("The cooker isn't set up or isn't reachable")
         if len(entries) > 1:
@@ -73,12 +72,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: TokitConfigEntry) -> boo
     return True
 
 
+def _has_device(hass: HomeAssistant, entry: TokitConfigEntry, device_id: str) -> bool:
+    """Whether this is the cooker's device.
+
+    From Home Assistant 2026.12 a device shared with another integration is split, and an automation written before
+    that still holds the shared id. The cooker's own half keeps it as composite_device_id.
+    """
+    return any(
+        device_id in (device.id, getattr(device, "composite_device_id", None))
+        for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    )
+
 
 def _info_from_device_registry(hass: HomeAssistant, entry: TokitConfigEntry) -> dict[str, str] | None:
     """What an entry set up before releases that remember miIO.info can still show, from its device."""
     if not entry.unique_id:
         return None
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, entry.unique_id)})
+    # Not async_get_device, which stops working in Home Assistant 2027.8.
+    devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    device = next((d for d in devices if (DOMAIN, entry.unique_id) in d.identifiers), None)
     if device is None:
         return None
     info = {"mac": entry.unique_id, "model": device.model_id, "fw_ver": device.sw_version, "hw_ver": device.hw_version}

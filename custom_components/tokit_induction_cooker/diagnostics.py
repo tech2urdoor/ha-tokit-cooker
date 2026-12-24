@@ -14,9 +14,11 @@ INFO_KEYS = ("model", "fw_ver", "hw_ver", "wifi_fw_ver", "miio_ver", "life")
 
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: TokitConfigEntry) -> dict[str, Any]:
     coordinator = entry.runtime_data
+    quiet = coordinator.seconds_since_last_answer
     return {
         "info": {key: coordinator.info[key] for key in INFO_KEYS if key in coordinator.info},
         "properties": coordinator.data,
         "last_read_worked": coordinator.last_update_success,
+        "seconds_since_last_answer": None if quiet is None else round(quiet, 1),
         "read_every_seconds": coordinator.update_interval.total_seconds() if coordinator.update_interval else None,
     }

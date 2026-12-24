@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest import mock
 
 import pytest
@@ -22,6 +23,7 @@ from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
+import custom_components.tokit_induction_cooker as integration
 from custom_components.tokit_induction_cooker import config_flow, miio
 from custom_components.tokit_induction_cooker.const import DOMAIN
 from custom_components.tokit_induction_cooker.diagnostics import async_get_config_entry_diagnostics
@@ -141,6 +143,20 @@ async def test_select_mode_takes_a_device(hass: HomeAssistant, cooker: FakeCooke
     await _remove(hass, entry)
 
 
+async def test_select_mode_takes_the_id_a_shared_device_had(hass: HomeAssistant, cooker: FakeCooker) -> None:
+    """From 2026.12 a device two integrations share is split, and automations still hold the id it had before."""
+    entry = await _add(hass)
+    ours = SimpleNamespace(id="ours", composite_device_id="shared")
+    with mock.patch.object(integration.dr, "async_entries_for_config_entry", return_value=[ours]):
+        for device_id in ("ours", "shared"):
+            await hass.services.async_call(
+                DOMAIN, "select_mode", {"mode": "fry", "device_id": device_id}, blocking=True)
+        with pytest.raises(HomeAssistantError):
+            await hass.services.async_call(DOMAIN, "select_mode", {"mode": "fry", "device_id": "theirs"}, blocking=True)
+    assert len(cooker.actions) == 2
+    await _remove(hass, entry)
+
+
 async def test_power_and_temperature_are_refused_while_it_is_not_cooking(
     hass: HomeAssistant, cooker: FakeCooker
 ) -> None:
@@ -225,6 +241,55 @@ async def test_the_status_follows_work_status_when_2_1_is_stuck(hass: HomeAssist
     assert cooker.props[(2, 1)] == 5, "the pretend cooker should have kept 2.1 stuck"
     report = await async_get_config_entry_diagnostics(hass, entry)
     assert report["properties"]["status_reported"] == 5
+    await _remove(hass, entry)
+
+
+async def test_the_field_that_sticks_never_stands_in_for_the_working_status(
+    hass: HomeAssistant, cooker: FakeCooker
+) -> None:
+    # With 2.1 stuck at off, falling back on it would show a cooker that's heating as off.
+    cooker.status_stuck = True
+    entry = await _add(hass)
+    cooker.press_start()
+    await _refresh(hass, entry)
+    del cooker.props[(3, 3)]  # it answers, but won't give this one
+    await _refresh(hass, entry)
+    assert _state(hass, "sensor", "status") == "cooking", "one missed read keeps the last reading"
+    entry.runtime_data._last_answer -= 31
+    await _refresh(hass, entry)
+    assert _state(hass, "sensor", "status") == "unavailable"
+    assert _state(hass, "binary_sensor", "heating") == "unavailable"
+    await _remove(hass, entry)
+
+
+async def test_off_isnt_believed_while_the_working_status_says_otherwise(
+    hass: HomeAssistant, cooker: FakeCooker
+) -> None:
+    cooker.status_stuck = True
+    entry = await _add(hass)
+    cooker.props[(3, 3)] = 13  # a number nobody has seen. Off is 11
+    await _refresh(hass, entry)
+    assert _state(hass, "sensor", "status") == "unknown"
+    assert _state(hass, "binary_sensor", "heating") == "unknown"
+    # It's still answering, so it can still be stopped.
+    assert _state(hass, "binary_sensor", "connected") == "on"
+    await hass.services.async_call(
+        "button", "press", {"entity_id": _entity_id(hass, "button", "stop")}, blocking=True)
+    assert cooker.actions == [(2, 2, [])]
+    # Anything else 2.1 says is worth having.
+    cooker.props[(3, 3)] = 13
+    cooker.props[(2, 1)] = 1
+    await _refresh(hass, entry)
+    assert _state(hass, "sensor", "status") == "cooking"
+    await _remove(hass, entry)
+
+
+async def test_a_fault_it_couldnt_read_isnt_no_fault(hass: HomeAssistant, cooker: FakeCooker) -> None:
+    del cooker.props[(2, 2)]
+    entry = await _add(hass)
+    assert _state(hass, "sensor", "status") == "off"
+    assert _state(hass, "sensor", "fault") == "unknown"
+    assert _state(hass, "binary_sensor", "problem") == "unknown"
     await _remove(hass, entry)
 
 
@@ -464,6 +529,7 @@ async def test_diagnostics_leave_out_the_token_and_the_addresses(hass: HomeAssis
     report = await async_get_config_entry_diagnostics(hass, entry)
     assert report["info"] == {"model": "chunmi.ihcooker.cbhw", "fw_ver": "2.2.0_0002"}
     assert report["properties"]["status"] == 5
+    assert 0 <= report["seconds_since_last_answer"] < 60
     text = json.dumps(report).lower()
     assert TOKEN not in text
     assert MAC.lower() not in text

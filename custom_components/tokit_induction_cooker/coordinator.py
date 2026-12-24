@@ -21,6 +21,7 @@ from .const import (
     OFFLINE_INTERVAL,
     PROPERTIES,
     STATUS_ADJUSTABLE,
+    STATUS_OFF,
     WORK_STATUS_TO_STATUS,
 )
 from .miio import MiioDevice, MiioError
@@ -28,6 +29,14 @@ from .miio import MiioDevice, MiioError
 _LOGGER = logging.getLogger(__name__)
 
 type TokitConfigEntry = ConfigEntry[TokitCoordinator]
+
+
+def _status(work_status: int, reported: int | None) -> int | None:
+    """The status to show, from 3.3 work-status and what 2.1 reported. None when they can't both be right."""
+    if work_status in WORK_STATUS_TO_STATUS:
+        return WORK_STATUS_TO_STATUS[work_status]
+    # Off has a working status of its own, so "off" beside any other one is 2.1 sticking, not a cooker that's off.
+    return None if reported == STATUS_OFF else reported
 
 
 class TokitCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -38,27 +47,34 @@ class TokitCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.device = device
         self.info = info
         self._cancel_follow_up: CALLBACK_TYPE | None = None
-        self._last_answer = 0.0  # time.monotonic() of the last read that worked
+        self._last_answer: float | None = None  # time.monotonic() of the last read that worked
+
+    @property
+    def seconds_since_last_answer(self) -> float | None:
+        """How old the reading is. A missed read keeps the last one for a while, so this can say what it hides."""
+        return None if self._last_answer is None else time.monotonic() - self._last_answer
 
     def _read(self) -> dict[str, Any]:
         values = self.device.get_properties(list(PROPERTIES.values()))
         data = {key: values.get(pair) for key, pair in PROPERTIES.items()}
+        if data["work_status"] is None:
+            # 2.1 can't stand in for it: it can sit at off through a whole cook. So this read has failed.
+            raise MiioError("the cooker didn't say what it's doing")
         # 2.1 as the cooker reported it, kept for diagnostics. See WORK_STATUS_TO_STATUS for why.
         data["status_reported"] = data["status"]
-        data["status"] = WORK_STATUS_TO_STATUS.get(data["work_status"], data["status"])
+        data["status"] = _status(data["work_status"], data["status"])
         return data
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
             data = await self.hass.async_add_executor_job(self._read)
         except MiioError as err:
-            if self.data is not None and time.monotonic() - self._last_answer < KEEP_LAST_READING.total_seconds():
+            quiet = self.seconds_since_last_answer
+            if self.data is not None and quiet is not None and quiet < KEEP_LAST_READING.total_seconds():
                 _LOGGER.debug("No answer from the cooker (%s), keeping the last reading for now", err)
                 return self.data
             self.update_interval = OFFLINE_INTERVAL
             raise UpdateFailed(str(err)) from err
-        if data.get("status") is None:
-            raise UpdateFailed("the cooker returned no status")
         self._last_answer = time.monotonic()
         # Read faster while it's cooking or paused, so temperature, power and the timer stay current.
         self.update_interval = ACTIVE_INTERVAL if data["status"] in STATUS_ADJUSTABLE else IDLE_INTERVAL
