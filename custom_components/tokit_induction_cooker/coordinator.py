@@ -52,10 +52,12 @@ class TokitCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.info = info
         self._cancel_follow_up: CALLBACK_TYPE | None = None
         self._last_answer: float | None = None  # time.monotonic() of the last read that worked
+        # last_update_success stays true through a missed read or two, so this says how the last one really went.
+        self.last_read_failed = False
 
     @property
     def seconds_since_last_answer(self) -> float | None:
-        """How old the reading is. A missed read keeps the last one for a while, so this can say what it hides."""
+        """How old the reading is."""
         return None if self._last_answer is None else time.monotonic() - self._last_answer
 
     def _read(self) -> dict[str, Any]:
@@ -73,12 +75,14 @@ class TokitCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             data = await self.hass.async_add_executor_job(self._read)
         except MiioError as err:
+            self.last_read_failed = True
             quiet = self.seconds_since_last_answer
             if self.data is not None and quiet is not None and quiet < KEEP_LAST_READING.total_seconds():
                 _LOGGER.debug("No answer from the cooker (%s), keeping the last reading for now", err)
                 return self.data
             self.update_interval = OFFLINE_INTERVAL
             raise UpdateFailed(str(err)) from err
+        self.last_read_failed = False
         self._last_answer = time.monotonic()
         # Read faster while it's cooking or paused, so temperature, power and the timer stay current.
         self.update_interval = ACTIVE_INTERVAL if data["status"] in STATUS_ADJUSTABLE else IDLE_INTERVAL

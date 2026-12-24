@@ -332,6 +332,9 @@ async def test_one_missed_read_keeps_the_last_reading(hass: HomeAssistant, cooke
     cooker.silent = True
     await _refresh(hass, entry)
     assert entry.runtime_data.last_update_success
+    report = await async_get_config_entry_diagnostics(hass, entry)
+    assert not report["last_read_worked"], "the entities keep the last reading, but a bug report should say it's an old one"
+    assert 0 <= report["seconds_since_last_answer"] < 30
     assert _state(hass, "sensor", "status") == "cooking"
     cooker.silent = False
     await _remove(hass, entry)

@@ -18,7 +18,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: TokitCo
     return {
         "info": {key: coordinator.info[key] for key in INFO_KEYS if key in coordinator.info},
         "properties": coordinator.data,
-        "last_read_worked": coordinator.last_update_success,
+        "last_read_worked": not coordinator.last_read_failed,
         "seconds_since_last_answer": None if quiet is None else round(quiet, 1),
         "read_every_seconds": coordinator.update_interval.total_seconds() if coordinator.update_interval else None,
     }
