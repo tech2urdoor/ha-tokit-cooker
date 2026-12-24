@@ -89,7 +89,8 @@ joins the one named, and from that moment answers only to a new token it has mad
 - **2.1 can stop changing.** With its internet access blocked, a cooker kept 2.1 at 5 (off) through
   a mode selected, a cook, a pause, a resume and a stop, while 3.3 showed each one (1, 2, 12, 2, 1)
   and the timer, power and temperature kept up. Before the block, 2.1 had followed every cook.
-  Whether the block is the cause hasn't been tested. Read 3.3 first.
+  Whether the block is the cause hasn't been tested. Read 3.3 first, and if it can't be read don't take
+  2.1's word that the cooker is off.
 - **A change shows a moment later.** A read straight after power, target, pause, resume or stop
   still had the old value; a read 2 seconds later had the new one.
 - **Behind a block it leaves and rejoins the Wi-Fi.** About every 15 minutes, without restarting:

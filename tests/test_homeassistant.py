@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from datetime import timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -89,6 +90,20 @@ async def test_the_controls_are_there_without_being_enabled_by_hand(hass: HomeAs
         ("switch", "muted"),
     ):
         assert hass.states.get(_entity_id(hass, platform, key)) is not None, key
+    await _remove(hass, entry)
+
+
+async def test_everything_shown_has_its_words(hass: HomeAssistant, cooker: FakeCooker) -> None:
+    """Home Assistant shows the bare key of anything the translations leave out."""
+    entry = await _add(hass)
+    words = json.loads((Path(integration.__file__).parent / "translations" / "en.json").read_text())["entity"]
+    entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    assert {(item.domain, item.translation_key) for item in entities} == {
+        (platform, key) for platform, keys in words.items() for key in keys
+    }
+    for item in entities:
+        mine = words[item.domain][item.translation_key]
+        assert set((item.capabilities or {}).get("options", [])) == set(mine.get("state", {})), item.entity_id
     await _remove(hass, entry)
 
 
@@ -276,11 +291,26 @@ async def test_off_isnt_believed_while_the_working_status_says_otherwise(
     await hass.services.async_call(
         "button", "press", {"entity_id": _entity_id(hass, "button", "stop")}, blocking=True)
     assert cooker.actions == [(2, 2, [])]
+    with pytest.raises(HomeAssistantError, match="cooking or paused"):
+        await hass.services.async_call(
+            "number", "set_value", {"entity_id": _entity_id(hass, "number", "power_level"), "value": 30}, blocking=True)
     # Anything else 2.1 says is worth having.
     cooker.props[(3, 3)] = 13
     cooker.props[(2, 1)] = 1
     await _refresh(hass, entry)
     assert _state(hass, "sensor", "status") == "cooking"
+    await _remove(hass, entry)
+
+
+@pytest.mark.parametrize("work_status", [8, 9, 14, 18])  # error, idle with timer, charging, stopping
+async def test_off_will_do_beside_a_working_status_that_isnt_a_cook(
+    hass: HomeAssistant, cooker: FakeCooker, work_status: int
+) -> None:
+    # Unknown here would hide the end of a cook from an automation that waits for cooking to turn into off.
+    cooker.props[(3, 3)] = work_status
+    entry = await _add(hass)
+    assert _state(hass, "sensor", "status") == "off"
+    assert _state(hass, "binary_sensor", "heating") == "off"
     await _remove(hass, entry)
 
 
@@ -508,6 +538,17 @@ async def test_a_cooker_the_router_saw_needs_only_its_token(hass: HomeAssistant,
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     assert entry.unique_id == UNIQUE
     await _remove(hass, entry)
+
+
+async def test_adding_it_by_hand_works_while_a_found_cooker_waits(hass: HomeAssistant, cooker: FakeCooker) -> None:
+    await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_DHCP}, data=_seen_by_the_router("127.0.0.1"))
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], ENTRY_DATA)
+    assert result["type"] is FlowResultType.CREATE_ENTRY, result.get("reason")
+    await hass.async_block_till_done()
+    assert hass.config_entries.flow.async_progress() == [], "the found one should have gone"
+    await _remove(hass, result["result"])
 
 
 async def test_a_cooker_that_moved_has_its_address_updated(hass: HomeAssistant, cooker: FakeCooker) -> None:

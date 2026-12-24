@@ -73,7 +73,7 @@ class TokitNumber(TokitEntity, NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         # A number must never be the thing that switches the heat on.
         if self.coordinator.data.get("status") not in STATUS_ADJUSTABLE:
-            raise HomeAssistantError("The cooker isn't cooking, so there's nothing to adjust")
+            raise HomeAssistantError("This works only while the cooker says it's cooking or paused")
         description = self.entity_description
         await self.coordinator.async_action(
             description.action,

@@ -48,15 +48,26 @@ jobs:
         run: python tests/test_miio.py
 
   homeassistant:
-    name: Runs in Home Assistant
+    name: Runs in Home Assistant (${{ matrix.version }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: newest
+            python: "3.14"
+            kit: pytest-homeassistant-custom-component
+          # The oldest one hacs.json allows. A newer pycares leaves a thread behind that this kit counts as a leak.
+          - version: "2025.6.0"
+            python: "3.13"
+            kit: pytest-homeassistant-custom-component==0.13.251 pycares<4.9
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.14"
+          python-version: ${{ matrix.python }}
       - name: Install Home Assistant's test kit
-        run: pip install pytest-homeassistant-custom-component
+        run: echo "${{ matrix.kit }}" | xargs pip install
       - name: Every module imports
         run: python tests/check_imports.py
       - name: The integration set up in Home Assistant, against a pretend cooker

@@ -52,7 +52,8 @@ class TokitConfigFlow(ConfigFlow, domain=DOMAIN):
                             reason="unsupported_model", description_placeholders={"model": str(info.get("model"))}
                         )
                     data = {CONF_HOST: host, CONF_TOKEN: token}
-                    await self.async_set_unique_id(format_mac(info["mac"]))
+                    # Someone filling in the form wins over a found cooker's card still waiting for its token.
+                    await self.async_set_unique_id(format_mac(info["mac"]), raise_on_progress=False)
                     if self.source == SOURCE_RECONFIGURE:
                         self._abort_if_unique_id_mismatch(reason="wrong_device")
                         return self.async_update_reload_and_abort(self._get_reconfigure_entry(), data=data)

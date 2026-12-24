@@ -22,6 +22,7 @@ from .const import (
     PROPERTIES,
     STATUS_ADJUSTABLE,
     STATUS_OFF,
+    WORK_STATUS,
     WORK_STATUS_TO_STATUS,
 )
 from .miio import MiioDevice, MiioError
@@ -32,11 +33,14 @@ type TokitConfigEntry = ConfigEntry[TokitCoordinator]
 
 
 def _status(work_status: int, reported: int | None) -> int | None:
-    """The status to show, from 3.3 work-status and what 2.1 reported. None when they can't both be right."""
+    """The status to show, from 3.3 work-status and what 2.1 reported. None when neither can be relied on."""
     if work_status in WORK_STATUS_TO_STATUS:
         return WORK_STATUS_TO_STATUS[work_status]
-    # Off has a working status of its own, so "off" beside any other one is 2.1 sticking, not a cooker that's off.
-    return None if reported == STATUS_OFF else reported
+    # 2.1 can stick at off. That will do beside error, stopping and the rest, since none of them is a cook, but a
+    # number without a name could be one.
+    if reported == STATUS_OFF and work_status not in WORK_STATUS:
+        return None
+    return reported
 
 
 class TokitCoordinator(DataUpdateCoordinator[dict[str, Any]]):

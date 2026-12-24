@@ -39,6 +39,8 @@ Once someone has pressed it, everything else can be done from Home Assistant.
 
 Three more diagnostic sensors (`Detailed status`, `Program type`, `Phase`) are there but disabled.
 
+Anything the cooker answers without a value for shows as unknown, never as off or as no fault.
+
 It reads the cooker every 10 seconds, and every 5 while it is cooking or paused. After a command
 it reads at once, and once more two seconds later.
 
@@ -94,7 +96,8 @@ afresh, because that changes the token.
 
 ## Install
 
-Needs Home Assistant 2025.6 or newer. It has only been run on 2026.10 and 2026.11.
+Needs Home Assistant 2025.6 or newer. With a real cooker it has been run on 2026.10 and 2026.11. With a
+simulated one the tests pass on 2025.6, 2026.10 and 2026.12.
 
 If you already have release 0.2.0 or older, read [Coming from 0.2.0 or older](#coming-from-020-or-older) first.
 
@@ -184,6 +187,7 @@ token](docs/token.md), give it to Home Assistant with **Reconfigure**, and put t
 | Reconfigure with a new token | No | Run against a simulated cooker only |
 | The `Mute` switch | Yes | On, the cooker stayed quiet when a mode was selected and stopped from Home Assistant. Off, the same commands beeped |
 | Fault reporting | No | No fault has happened yet |
+| Unknown, not off or no fault, for something the cooker won't answer | No | Run against a simulated cooker only |
 | Setting up while the cooker is switched off at the wall | No | Run against a simulated cooker only |
 | Working with the cooker's internet access blocked | Yes | A month on: read for up to 25 hours on end and through six cooks in a week, with one drop of about five minutes shortly after it was switched on. Every control was pressed in the first hour. With the two changes under [Keeping it local](#keeping-it-local) |
 | The status read right while the main status field is stuck | Yes | With 0.4.1, through a whole cook |
