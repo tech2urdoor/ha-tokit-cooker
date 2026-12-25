@@ -66,8 +66,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      - name: Install Home Assistant's test kit
-        run: echo "${{ matrix.kit }}" | xargs pip install
+      # The kit's fixtures reach into Home Assistant's Bluetooth library, and a bare install gets a newer one than it uses.
+      - name: Install Home Assistant's test kit, with the Bluetooth library that Home Assistant uses
+        run: |
+          echo "${{ matrix.kit }}" | xargs pip install
+          python -c "import json, pathlib, homeassistant.components as c; print(*json.loads((pathlib.Path(c.__file__).parent / 'bluetooth/manifest.json').read_text())['requirements'], sep='\n')" > "$RUNNER_TEMP/bluetooth.txt"
+          pip install -r "$RUNNER_TEMP/bluetooth.txt"
       - name: Every module imports
         run: python tests/check_imports.py
       - name: The integration set up in Home Assistant, against a pretend cooker
