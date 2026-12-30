@@ -43,6 +43,7 @@ WRITABLE = {(3, 24), (3, 25), (3, 35)}
 class FakeCooker:
     def __init__(self, token_hex: str = TOKEN, model: str = MODEL) -> None:
         self.model = model
+        self.mac = MAC
         self._token = bytes.fromhex(token_hex)
         self._key = hashlib.md5(self._token).digest()
         self._iv = hashlib.md5(self._key + self._token).digest()
@@ -151,7 +152,7 @@ class FakeCooker:
             # A real cooker's answer has these keys. What is inside ap and netif is a guess.
             result = {
                 "model": self.model,
-                "mac": MAC,
+                "mac": self.mac,
                 "fw_ver": "2.2.0_0002",
                 "token": self._token.hex(),
                 "uid": 1234567890,

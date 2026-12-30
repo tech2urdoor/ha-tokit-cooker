@@ -122,7 +122,8 @@ address and the token. Home Assistant may also find the cooker by itself, and th
 with the address filled in and needs only the token.
 
 If the token ever changes, open the cooker under **Devices & services**, choose **Reconfigure** from
-its menu, and give it the new one. If the cooker's address changes, Home Assistant follows it.
+its menu, and give it the new one. If the cooker's address changes, Home Assistant follows
+it once the cooker answers at the new one. Otherwise it keeps the old address and says so in its log.
 
 For a bug report, **Download diagnostics** on the same page gives the cooker's model, firmware and
 last readings. The token, the addresses and your Wi-Fi's name are left out of it.

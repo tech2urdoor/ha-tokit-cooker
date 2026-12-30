@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,7 +15,7 @@ from unittest import mock
 import pytest
 import fake_cooker
 from fake_cooker import MAC, TOKEN, FakeCooker
-from homeassistant.config_entries import SOURCE_DHCP, SOURCE_USER, ConfigEntryState
+from homeassistant.config_entries import SOURCE_DHCP, SOURCE_IGNORE, SOURCE_USER, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
@@ -566,6 +567,127 @@ async def test_a_cooker_that_moved_has_its_address_updated(hass: HomeAssistant, 
     assert result["reason"] == "already_configured"
     await hass.async_block_till_done()
     assert entry.data == ENTRY_DATA
+
+
+def _moved(hass: HomeAssistant) -> MockConfigEntry:
+    """An entry holding an address the cooker isn't at."""
+    entry = MockConfigEntry(domain=DOMAIN, data={"host": "127.0.0.9", "token": TOKEN}, unique_id=UNIQUE, title="TOKIT Induction Cooker")
+    entry.add_to_hass(hass)
+    return entry
+
+
+@pytest.fixture
+def impatient(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The same tries at a new address, without the waits."""
+    monkeypatch.setattr(config_flow, "NEW_ADDRESS_TRIES", (0, 0, 0))
+    monkeypatch.setattr(config_flow, "MiioDevice", lambda host, token: miio.MiioDevice(host, token, timeout=0.2, retries=1))
+
+
+async def _report(hass: HomeAssistant, ip: str) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_DHCP}, data=_seen_by_the_router(ip)
+    )
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "already_configured")
+    await hass.async_block_till_done()
+
+
+def _kept(caplog: pytest.LogCaptureFixture) -> list[str]:
+    said = [record.getMessage() for record in caplog.get_records("call")]
+    assert not any(TOKEN in text for text in said)
+    return [text for text in said if text.startswith("Keeping the cooker's address")]
+
+
+async def test_an_address_nothing_answers_at_is_refused(
+    hass: HomeAssistant, cooker: FakeCooker, impatient: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    # The cooker still answers where it was, and a wrong address is reported for it.
+    entry = await _add(hass)
+    before = dict(entry.data)
+    with mock.patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        await _report(hass, "127.0.0.9")
+    assert dict(entry.data) == before
+    reload.assert_not_called()
+    (line,) = _kept(caplog)
+    assert "127.0.0.1" in line and "127.0.0.9" in line
+    await _remove(hass, entry)
+
+
+async def test_an_address_where_another_cooker_answers_is_refused(
+    hass: HomeAssistant, cooker: FakeCooker, impatient: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    entry = _moved(hass)
+    cooker.mac = "AA:BB:CC:DD:EE:00"
+    await _report(hass, "127.0.0.1")
+    assert entry.data["host"] == "127.0.0.9"
+    assert len(cooker.requests) == 1, "it answered, so there is nothing to try again for"
+    assert len(_kept(caplog)) == 1
+
+
+async def test_the_address_it_already_has_is_left_alone(
+    hass: HomeAssistant, cooker: FakeCooker, caplog: pytest.LogCaptureFixture
+) -> None:
+    entry = await _add(hass)
+    before = dict(entry.data)
+    with (
+        mock.patch.object(hass.config_entries, "async_schedule_reload") as reload,
+        mock.patch.object(config_flow, "MiioDevice") as device,
+    ):
+        await _report(hass, "127.0.0.1")
+    device.assert_not_called()
+    reload.assert_not_called()
+    assert dict(entry.data) == before
+    assert _kept(caplog) == []
+    await _remove(hass, entry)
+
+
+async def test_a_new_address_the_cooker_is_slow_to_answer_at_is_accepted(
+    hass: HomeAssistant, cooker: FakeCooker, impatient: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    entry = _moved(hass)
+    device = mock.Mock()
+    device.info.side_effect = [miio.MiioError("no reply"), {"mac": MAC}]
+    with mock.patch.object(config_flow, "MiioDevice", return_value=device):
+        await _report(hass, "127.0.0.1")
+    assert entry.data["host"] == "127.0.0.1"
+    assert _kept(caplog) == []
+
+
+async def test_the_right_address_gets_in_while_a_wrong_one_is_being_tried(
+    hass: HomeAssistant, cooker: FakeCooker, impatient: None
+) -> None:
+    entry = _moved(hass)
+    trying, done = threading.Event(), threading.Event()
+
+    def device(host: str, token: str) -> mock.Mock:
+        def info() -> dict[str, str]:
+            if host == "127.0.0.1":
+                return {"mac": MAC}
+            trying.set()
+            done.wait(5)
+            raise miio.MiioError("no reply")
+
+        return mock.Mock(info=info)
+
+    with mock.patch.object(config_flow, "MiioDevice", side_effect=device):
+        wrong = hass.async_create_task(_report(hass, "127.0.0.8"))
+        try:
+            assert await hass.async_add_executor_job(trying.wait, 5)
+            result = await hass.config_entries.flow.async_init(
+                DOMAIN, context={"source": SOURCE_DHCP}, data=_seen_by_the_router("127.0.0.1")
+            )
+            assert result["reason"] == "already_configured"
+        finally:
+            done.set()
+        await wrong
+    assert entry.data["host"] == "127.0.0.1"
+
+
+async def test_an_ignored_cooker_stays_ignored(hass: HomeAssistant, cooker: FakeCooker) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data={}, unique_id=UNIQUE, source=SOURCE_IGNORE)
+    entry.add_to_hass(hass)
+    await _report(hass, "127.0.0.1")
+    assert dict(entry.data) == {}
+    assert cooker.requests == []
 
 
 async def test_diagnostics_leave_out_the_token_and_the_addresses(hass: HomeAssistant, cooker: FakeCooker) -> None:
